@@ -1,0 +1,103 @@
+version: '3.8'
+
+services:
+  postgres_devsu:
+    image: postgres:15-alpine
+    container_name: postgres_devsu
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: bankdb
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    volumes:
+      - ./BaseDatos.sql:/docker-entrypoint-initdb.d/01-init.sql
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - bank-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d bankdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis_devsu:
+    image: redis:alpine
+    container_name: redis_devsu
+    ports:
+      - "6379:6379"
+    networks:
+      - bank-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq_devsu:
+    image: rabbitmq:4.2.4-management-alpine
+    container_name: rabbitmq-devsu
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - bank-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mscliente_devsu:
+    build: ./mscliente
+    container_name: mscliente_devsu
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres_devsu:
+        condition: service_healthy
+      redis_devsu:
+        condition: service_healthy
+      rabbitmq_devsu:
+        condition: service_healthy
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: 8081
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres_devsu:5432/bankdb
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 1234
+      SPRING_DATA_REDIS_HOST: redis_devsu
+      SPRING_RABBITMQ_HOST: rabbitmq_devsu
+    networks:
+      - bank-network
+
+  mscuenta_devsu:
+    build: ./mscuenta
+    container_name: mscuenta_devsu
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres_devsu:
+        condition: service_healthy
+      redis_devsu:
+        condition: service_healthy
+      rabbitmq_devsu:
+        condition: service_healthy
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: 8082
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres_devsu:5432/bankdb
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 1234
+      SPRING_DATA_REDIS_HOST: redis_devsu
+      SPRING_RABBITMQ_HOST: rabbitmq_devsu
+    networks:
+      - bank-network
+
+volumes:
+  postgres-data:
+
+networks:
+  bank-network:
+    driver: bridge
